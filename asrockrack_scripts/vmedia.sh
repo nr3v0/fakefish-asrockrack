@@ -21,8 +21,9 @@ AM_MEDIA=/api/settings/media
 # media_type / image_type as the BMC numbers them: 1 CD/DVD, 2 floppy, 4 hard disk.
 AM_CD=1
 
-# redirection_status as the BMC's web interface names it. 0 is idle, 1 is started; the rest are
-# reasons a start failed, and the slot keeps them until it is stopped.
+# redirection_status as the BMC's web interface names it. 0 is idle, 1 is started; 2 to 17 are
+# reasons a start failed, and the slot keeps them until it is stopped. Some firmware shows 100
+# for a few seconds between the start request and "started"; its web interface has no name for it.
 am_status_name() {
   case "$1" in
     0) echo "idle" ;; 1) echo "started" ;; 2) echo "connection denied" ;; 3) echo "login failed" ;;
@@ -30,7 +31,7 @@ am_status_name() {
     7) echo "media detach stage" ;; 8) echo "maximum users reached" ;; 9) echo "unable to connect" ;;
     10) echo "invalid image" ;; 11) echo "mount error" ;; 12) echo "unable to open the image" ;;
     13) echo "media licence expired" ;; 14) echo "connection lost" ;; 15) echo "mount cancelled by user" ;;
-    16) echo "device ejected" ;; 17) echo "session terminated" ;; *) echo "status $1" ;;
+    16) echo "device ejected" ;; 17) echo "session terminated" ;; 100) echo "still starting" ;; *) echo "status $1" ;;
   esac
 }
 
@@ -163,8 +164,8 @@ am_attach() {
     st=$(jq -r '.redirection_status? // 0 | tostring' <<<"${s:-null}" 2>/dev/null)
     case "$st" in
       1) [ "$(jq -r '.image_name' <<<"$s")" = "$name" ] && { log_info "virtual CD started: $name"; return 0; } ;;
-      0|""|null) ;;
-      *) break ;;
+      [2-9]|1[0-7]) break ;;   # a named failure: no point in waiting
+      *) ;;                    # idle, or a state in between (100): ask again
     esac
     sleep "$MEDIA_POLL_SECONDS"
   done

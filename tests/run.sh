@@ -84,6 +84,11 @@ rm "$work/share/unopenable"
 check "the failed slot was cleared"                0 "$s/mediastatus.sh";  out_is ""
 check "and the next mount works"                   0 "$s/mountcd.sh" "$iso"
 
+touch "$work/share/slowstart"
+check "a start that reads 'starting' first is waited for" 0 "$s/mountcd.sh" "$iso"
+check "and the image is reported as started"       0 "$s/mediastatus.sh";  out_is "$name"
+rm "$work/share/slowstart"
+
 check "another share: the settings are written again" 0 env VMEDIA_NFS_SUBDIR= "$s/mountcd.sh" "$iso"
 called '"cd_remote_source_path":"/export"'
 check "bad image names are refused by the library" 1 bash -c ". '$s/vmedia.sh'; am_login && am_attach '../x.iso'; rc=\$?; am_logout; exit \$rc"

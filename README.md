@@ -47,7 +47,10 @@ virtual-media scripts against a stand-in BMC. Other boards and firmware versions
 
 - Credentials are the BMC user and password from the Redfish caller (Basic Auth). They reach `curl` on stdin
   and `ipmitool` through its environment, never a command line, and are not stored. A rejected login is
-  answered with 401. The account needs administrator privilege for the media calls.
+  answered with 401. Over IPMI these BMCs refuse a login without giving a reason, which looks like a BMC that
+  is not there; fakefish-ipmi's `ipmi-probe.py` then asks the BMC a question that needs no login, and only a
+  BMC that answers it is reported as "login rejected" (otherwise 503). The account needs administrator
+  privilege for the media calls.
 - **The BMC reads the ISO from an NFS share, not from the caller's URL.** `InsertMedia` downloads the URL into
   the container, copies it to the share with libnfs `nfs-cp` (NFSv3, no mount, no root) as
   `fakefish-<bmc-address>.iso`, and starts that file. The same name is used every time, so the share holds one
@@ -61,6 +64,8 @@ virtual-media scripts against a stand-in BMC. Other boards and firmware versions
 - **A start that fails says why.** The BMC accepts the start request and reports the outcome in the CD slot:
   the script passes its reason on ("unable to open the image" for a file that is not an ISO, "maximum users
   reached", ...) and clears the slot, which would otherwise refuse the next start.
+- **"Starting" is waited for.** One firmware shows status 100 in the CD slot for about three seconds between
+  the start request and "started". Only the failures the BMC names (2 to 17) end the wait early.
 - The NFS server is given by address: the BMC does not accept a host name.
 - The BMC's Remote Media settings (server, path, share type `nfs`) are written only when they differ from
   `VMEDIA_NFS_*`. Local media settings are left alone.
@@ -118,11 +123,23 @@ repository.
 | `ForceRestart` with no CD and no override | 204; the live system did not come back |
 | `TLS_PIN=auto` | the BMC's key was recorded at first contact and accepted afterwards |
 
-A second board's BMC (same web interface, Redfish root 1.0.2) answered `GET Systems/1` and
-`GET VirtualMedia/Cd` through the same image; nothing was changed on it.
+A second board (same web interface, Redfish root 1.0.2, four CD slots), from version 0.1.1 on:
 
-Not exercised on hardware: `ForceOff`, a wrong login (covered by the stand-in only), a Legacy boot from the
-CD, an `https://` image URL.
+| Step | Result |
+|---|---|
+| `GET Systems/1`, `GET VirtualMedia/Cd` | `On`; `Inserted: false`, 2.8 s |
+| `InsertMedia` with 0.1.0 | 400, "status 100": the slot's "starting" state was taken for a failure (fixed in 0.1.1) |
+| `InsertMedia` (835 MB live ISO), the running system watching | 204 in 16 s; the operating system got a USB drive "Virtual CDROM0" |
+| `EjectMedia`, and again with nothing mounted | 204 in 6 s; 204 |
+| `GracefulShutdown` of a running system | 204; `Off` after 190 s and 196 s (two runs) |
+| `On` | 204; the system was back in about 7 minutes |
+| `ForceOff` during the power-on self-test | 204; `Off` at once. One second later the board read `On` again by itself |
+| `On` when already on, `ForceOff` when already off | 204 |
+| `ForceRestart` during the power-on self-test | 204; the system then booted from disk |
+
+Not exercised on hardware: a wrong login (covered by the stand-ins only), `ForceOff` and `ForceRestart`
+under a running operating system, a Legacy boot from the CD, an `https://` image URL, a boot from the virtual
+CD on the second board.
 
 ## Not covered
 

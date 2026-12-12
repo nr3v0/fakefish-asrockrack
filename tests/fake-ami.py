@@ -7,7 +7,8 @@ It lists the *.iso files in <share-dir> as the images on the "NFS share" (tests/
 fake nfs-cp on the PATH that copies into that folder). A file named "unmountable" in the
 folder makes the image list fail the way the real BMC does when it cannot mount the share; a
 file named "unopenable" makes a start end in status 12 ("unable to open"), which the slot keeps
-until it is stopped. Like the real BMC, a PUT that switches Remote Media on ignores "mount_cd"
+until it is stopped; a file named "slowstart" makes a start show status 100 once before it reads
+"started", as one firmware does. Like the real BMC, a PUT that switches Remote Media on ignores "mount_cd"
 in the same request.
 The password "wrong" is rejected. The port also serves /isos/<name> as a download source.
 """
@@ -89,13 +90,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/settings/media/remote/configurations" and method == "GET":
             if not mounted:
                 return self.reply(200, [])
+            now = cd["status"]
+            if now == 100:
+                cd["status"] = 1
             return self.reply(200, [{"id": 1, "media_type": 1, "media_index": 0, "image_name": cd["image_name"],
-                                     "redirection_status": cd["status"], "session_index": 0 if cd["status"] else 255}])
+                                     "redirection_status": now, "session_index": 0 if now == 1 else 255}])
         if path == "/api/settings/media/remote/start-media" and method == "POST":
             want = json.loads(data)
             if not mounted or cd["status"] != 0 or want.get("image_name") not in [i["image_name"] for i in images()]:
                 return self.reply(500, {"error": "Error starting the remote media redirection", "code": 1090})
-            cd.update(image_name=want["image_name"], status=12 if os.path.exists(os.path.join(share, "unopenable")) else 1)
+            cd.update(image_name=want["image_name"], status=12 if os.path.exists(os.path.join(share, "unopenable"))
+                      else 100 if os.path.exists(os.path.join(share, "slowstart")) else 1)
             return self.reply(200, want)
         if path == "/api/settings/media/remote/stop-media" and method == "POST":
             cd.update(image_name="", status=0)
